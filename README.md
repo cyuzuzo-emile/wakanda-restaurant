@@ -23,7 +23,7 @@ The API creates its `orders` table automatically when it starts with a valid `DA
 4. Run `npm run dev`.
 
 ## Important limitations
-This is still a prototype. The Chef/Server/Admin view switch is not authentication or access control. Do not expose it publicly with real customer data until authenticated roles, authorization, validation, and production configuration are implemented.
+This is still a prototype. Staff login and API role checks are implemented, but the frontend has not been fully tested end-to-end and production hardening (rate limits, audit logs, secure deployment settings, and automated tests) is still needed. Do not use it with real customer data until tested and secured.
 
 
 ## Staff authentication setup
@@ -33,3 +33,7 @@ This is still a prototype. The Chef/Server/Admin view switch is not authenticati
 - Admin can create staff accounts with `POST /api/auth/staff` using an Authorization bearer token and JSON `{ "email": "...", "password": "at-least-10-characters", "role": "chef" }` (role can be `admin`, `chef`, or `server`).
 - Staff order listing and status updates now require a token. Chef is limited to `preparing`/`ready`; server to `delivered`/`completed`; admin can set any listed status.
 - The bootstrap admin is not created in memory-only mode. Use PostgreSQL for staff authentication and persistent user accounts.
+
+
+## Admin dashboard
+After signing in as an admin, use **Create staff login** to add Chef, Server, or Admin accounts. Use a unique email and a temporary password of at least 10 characters, then share the credentials securely and have the staff member change the password after a password-change flow is added. The current app does not yet include password reset/change or staff account deactivation.
