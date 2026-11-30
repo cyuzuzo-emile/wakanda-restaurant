@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
+import CustomerPage from "./pages/CustomerPage.jsx";
+import LoginPage from "./pages/LoginPage.jsx";
+import AdminPage from "./pages/AdminPage.jsx";
+import ChefPage from "./pages/ChefPage.jsx";
+import ServerPage from "./pages/ServerPage.jsx";
+
 const API = import.meta.env.VITE_API_URL || "http://localhost:5000";
 const defaultMenu = [
   { id: 1, name: "Brochette", description: "Grilled meat skewers", price: 2500, category: "Main" },
@@ -71,6 +77,7 @@ export default function App() {
   async function changePassword(e){e.preventDefault();try{const r=await fetch(API+"/api/auth/change-password",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({currentPassword,newPassword:nextPassword})});const d=await r.json();if(!r.ok)throw new Error(d.message);setNotice(d.message);setCurrentPassword("");setNextPassword("");staffLogout();}catch(e){setNotice(e.message||"Could not change password.");}}
   function staffLogout(){setToken("");sessionStorage.removeItem("wakanda_token");sessionStorage.removeItem("wakanda_user");setStaffUser(null);setOrders([]);navigate("/login");setNotice("Signed out.");}
   const total=cart.reduce((sum,item)=>sum+item.price,0);
+  const Page = mode==="customer" ? CustomerPage : mode==="staff" ? LoginPage : mode==="admin" ? AdminPage : mode==="chef" ? ChefPage : ServerPage;
   async function submit(e){
     e.preventDefault();
     if(!name.trim()||!cart.length)return setNotice("Andika izina, wongereho nibura ikiryo kimwe.");
@@ -86,7 +93,7 @@ export default function App() {
     <header className="top"><a className="brand" href="/client" onClick={e=>{e.preventDefault();navigate("/client");}}>W<span>AKANDA</span></a><span className={`status ${live?"on":""}`}>{live?"Live updates":"Offline"}</span></header>
     <section className="hero"><p className="eyebrow">GOOD FOOD. GOOD MOMENTS.</p><h1>Wakanda<br/><em>Restaurant</em></h1><p>Order management, from kitchen to table.</p></section>
     <nav className="role-tabs" aria-label="Main pages"><a className={mode==="customer"?"selected":""} href="/client" onClick={e=>{e.preventDefault();navigate("/client");}}>Customer</a>{!staffUser&&<a className={mode==="staff"?"selected":""} href="/login" onClick={e=>{e.preventDefault();navigate("/login");}}>Staff sign in</a>}{staffUser&&<><span className="staff-identity">{staffUser.email} · {staffUser.role}</span><button onClick={staffLogout}>Sign out</button></>}</nav>
-    {mode==="customer"?<section className="content"><div><div className="section-title"><div><p className="eyebrow">OUR MENU</p><h2>Choose your favorites</h2></div><span>RWF</span></div><div className="menu">{menu.map(item=><article className="food" key={item.id}><div className="food-icon">{item.category==="Drink"?"🥤":item.category==="Side"?"🍟":"🍢"}</div><div className="food-info"><small>{item.category}</small><h3>{item.name}</h3><p>{item.description}</p><strong>{item.price.toLocaleString()} RWF</strong></div><button className="add" onClick={()=>setCart(old=>[...old,item])}>+</button></article>)}</div></div>
+    <Page>{mode==="customer"?<section className="content"><div><div className="section-title"><div><p className="eyebrow">OUR MENU</p><h2>Choose your favorites</h2></div><span>RWF</span></div><div className="menu">{menu.map(item=><article className="food" key={item.id}><div className="food-icon">{item.category==="Drink"?"🥤":item.category==="Side"?"🍟":"🍢"}</div><div className="food-info"><small>{item.category}</small><h3>{item.name}</h3><p>{item.description}</p><strong>{item.price.toLocaleString()} RWF</strong></div><button className="add" onClick={()=>setCart(old=>[...old,item])}>+</button></article>)}</div></div>
       <aside className="order"><p className="eyebrow">YOUR ORDER</p><h2>Order summary</h2>{cart.length?cart.map((item,i)=><div className="cart-row" key={i}><span>{item.name}</span><b>{item.price.toLocaleString()}</b></div>):<p className="muted">Basket yawe iracyategereje ibyo uhitamo.</p>}<div className="total"><span>Total</span><b>{total.toLocaleString()} RWF</b></div><form onSubmit={submit}><label>Izina<input value={name} onChange={e=>setName(e.target.value)} placeholder="Andika izina ryawe" required/></label><label>Imeza / takeaway<input value={table} onChange={e=>setTable(e.target.value)} placeholder="Urugero: Imeza 4"/></label><button className="submit" disabled={!cart.length}>Ohereza order <span>→</span></button></form>{notice&&<p className="notice" role="status">{notice}</p>}</aside></section>
     :!staffUser?<section className="staff login-panel"><p className="eyebrow">STAFF ACCESS</p><h2>Sign in to your workspace</h2><p className="muted">Sign in with your staff account to view orders.</p><form onSubmit={staffLogin}><label>Email<input type="email" autoComplete="username" value={staffEmail} onChange={e=>setStaffEmail(e.target.value)} placeholder="staff@example.com" required /></label><label>Password<input type="password" autoComplete="current-password" value={staffPassword} onChange={e=>setStaffPassword(e.target.value)} placeholder="Password" required /></label><button className="submit">Sign in</button></form>{notice&&<p className="notice" role="status">{notice}</p>}</section>:<section className="staff"><div className="workspace-nav"><span className="workspace-label">{mode.toUpperCase()} PAGE</span>{mode==="admin"&&<><a href="/admin" onClick={e=>{e.preventDefault();navigate("/admin");}}>Dashboard</a><a href="/chef" onClick={e=>{e.preventDefault();navigate("/chef");}}>Kitchen</a><a href="/server" onClick={e=>{e.preventDefault();navigate("/server");}}>Service</a></>}</div><div className="section-title"><div><p className="eyebrow">{mode.toUpperCase()} WORKSPACE</p><h2>{mode==="chef"?"Kitchen orders":mode==="server"?"Serving queue":"All restaurant orders"}</h2></div><button className="refresh" onClick={()=>{loadOrders();if(mode==="admin")loadAdminData();}}>Refresh</button></div>
       {mode==="admin"&&<section className="admin-tools">
@@ -105,7 +112,7 @@ export default function App() {
       </form>}
       {notice&&<p className="notice">{notice}</p>}
       {orders.length===0?<p className="muted">Nta order irahari. Order nshya zigaragara hano ako kanya.</p>:<div className="order-list">{orders.map(order=><article className="staff-order" key={order.id}><div className="staff-head"><div><small>{order.id}</small><h3>{order.customerName} · {order.table}</h3></div><span className={`badge ${order.status}`}>{labels[order.status]||order.status}</span></div><p>{order.items.map(x=>x.name).join(", ")}</p><div className="staff-foot"><b>{Number(order.total||0).toLocaleString()} RWF</b><div>{optionsForOrder(order).map(s=><button key={s} disabled={busy===order.id} onClick={()=>changeStatus(order,s)}>{labels[s]}</button>)}</div></div></article>)}</div>}
-    </section>}
+    </section>}</Page>
     <footer>Wakanda Restaurant · Made with care</footer>
   </main>;
 }
