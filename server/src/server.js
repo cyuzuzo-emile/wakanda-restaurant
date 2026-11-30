@@ -41,6 +41,7 @@ const pool = process.env.DATABASE_URL ? new Pool({
 async function initializeDatabase() {
   if (!pool) {
     console.warn("DATABASE_URL not set: using temporary in-memory order storage.");
+    if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD && !memoryUsers.length) memoryUsers.push({id:randomUUID(),email:process.env.ADMIN_EMAIL.trim().toLowerCase(),password_hash:await bcrypt.hash(process.env.ADMIN_PASSWORD,12),role:"admin",active:true});
     return;
   }
   await pool.query(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email VARCHAR(254) UNIQUE NOT NULL, password_hash TEXT NOT NULL, role VARCHAR(20) NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
@@ -139,9 +140,11 @@ app.post("/api/auth/change-password", authenticate, async (req,res) => {
   const newPassword=String(req.body?.newPassword||"");
   if(newPassword.length<10) return res.status(400).json({message:"New password must be at least 10 characters."});
   try {
-    const result=await pool.query("SELECT password_hash FROM users WHERE id=$1",[req.user.sub]);
-    if(!result.rows[0] || !(await bcrypt.compare(currentPassword,result.rows[0].password_hash))) return res.status(401).json({message:"Current password is incorrect."});
-    await pool.query("UPDATE users SET password_hash=$1 WHERE id=$2",[await bcrypt.hash(newPassword,12),req.user.sub]);
+    const result=pool ? await pool.query("SELECT password_hash FROM users WHERE id=$1",[req.user.sub]) : null;
+    const user=pool ? result.rows[0] : memoryUsers.find(u=>u.id===req.user.sub);
+    if(!user || !(await bcrypt.compare(currentPassword,user.password_hash))) return res.status(401).json({message:"Current password is incorrect."});
+    const hash=await bcrypt.hash(newPassword,12);
+    if(pool) await pool.query("UPDATE users SET password_hash=$1 WHERE id=$2",[hash,req.user.sub]); else user.password_hash=hash;
     return res.json({message:"Password changed. Please sign in again."});
   } catch { return res.status(500).json({message:"Could not change password."}); }
 });
@@ -184,6 +187,7 @@ app.post("/api/orders/:id/payments", authenticate, permit("admin","server"), asy
   const amount=Number(req.body?.amount), reference=String(req.body?.reference||"").trim().slice(0,100);
   if(!["cash","mobile_money","card"].includes(method)||!Number.isSafeInteger(amount)||amount<0) return res.status(400).json({message:"Choose cash, mobile_money or card and enter a valid amount."});
   try {
+    if(!pool)return res.status(503).json({message:"Payment recording requires PostgreSQL."});
     const order=await findOrder(req.params.id); if(!order)return res.status(404).json({message:"Order not found."});
     const r=await pool.query("INSERT INTO order_payments(id,order_id,method,amount,status,reference) VALUES($1,$2,$3,$4,'recorded',$5) RETURNING *",[randomUUID(),order.id,method,amount,reference||null]);
     return res.status(201).json(r.rows[0]);
