@@ -5,6 +5,8 @@ import { createServer } from "node:http";
 import { Server } from "socket.io";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 
 const { Pool } = pg;
 const app = express();
@@ -20,7 +22,10 @@ const menu = [
   { id: 3, name: "Fresh juice", description: "Seasonal fruit juice", price: 1200, category: "Drink" }
 ];
 const statuses = ["new", "preparing", "ready", "delivered", "completed"];
+const staffRoles = ["admin", "chef", "server"];
+const jwtSecret = process.env.JWT_SECRET;
 const memoryOrders = [];
+const memoryUsers = [];
 const pool = process.env.DATABASE_URL ? new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_SSL === "false" ? false : { rejectUnauthorized: false }
@@ -31,6 +36,7 @@ async function initializeDatabase() {
     console.warn("DATABASE_URL not set: using temporary in-memory order storage.");
     return;
   }
+  await pool.query(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email VARCHAR(254) UNIQUE NOT NULL, password_hash TEXT NOT NULL, role VARCHAR(20) NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
   await pool.query(`CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY,
     customer_name VARCHAR(80) NOT NULL,
@@ -66,12 +72,48 @@ async function saveOrder(order) {
   return rowToOrder(rows[0]);
 }
 
+function authenticate(req, res, next) {
+  if (!jwtSecret) return res.status(503).json({ message: "JWT_SECRET is not configured." });
+  const header = req.headers.authorization || "";
+  try { req.user = jwt.verify(header.startsWith("Bearer ") ? header.slice(7) : "", jwtSecret); return next(); }
+  catch { return res.status(401).json({ message: "Please sign in." }); }
+}
+function permit(...roles) { return (req, res, next) => roles.includes(req.user?.role) ? next() : res.status(403).json({ message: "Permission denied." }); }
+
+app.post("/api/auth/login", async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  if (!email || !password) return res.status(400).json({ message: "Email and password are required." });
+  if (!jwtSecret) return res.status(503).json({ message: "JWT_SECRET is not configured." });
+  try {
+    let user;
+    if (pool) { const result = await pool.query("SELECT id,email,password_hash,role FROM users WHERE email=$1", [email]); user = result.rows[0]; }
+    else user = memoryUsers.find(item => item.email === email);
+    if (!user || !(await bcrypt.compare(password, user.password_hash))) return res.status(401).json({ message: "Email or password is incorrect." });
+    const token = jwt.sign({ sub: user.id, email: user.email, role: user.role }, jwtSecret, { expiresIn: "8h" });
+    return res.json({ token, user: { id: user.id, email: user.email, role: user.role } });
+  } catch { return res.status(500).json({ message: "Login failed." }); }
+});
+
+app.post("/api/auth/staff", authenticate, permit("admin"), async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  const password = String(req.body?.password || "");
+  const role = String(req.body?.role || "");
+  if (!email || password.length < 10 || !staffRoles.includes(role)) return res.status(400).json({ message: "Use a valid email, password of at least 10 characters, and role admin, chef, or server." });
+  try {
+    const user = { id: randomUUID(), email, password_hash: await bcrypt.hash(password, 12), role };
+    if (pool) await pool.query("INSERT INTO users (id,email,password_hash,role) VALUES ($1,$2,$3,$4)", [user.id,user.email,user.password_hash,user.role]);
+    else { if (memoryUsers.some(item => item.email === email)) return res.status(409).json({ message: "Email already exists." }); memoryUsers.push(user); }
+    return res.status(201).json({ id: user.id, email: user.email, role: user.role });
+  } catch (error) { if (error.code === "23505") return res.status(409).json({ message: "Email already exists." }); return res.status(500).json({ message: "Could not create staff account." }); }
+});
+
 app.get("/api/health", async (_req, res) => {
   try { if (pool) await pool.query("SELECT 1"); res.json({ status: "ok", database: pool ? "connected" : "memory-only" }); }
   catch { res.status(503).json({ status: "error", database: "unavailable" }); }
 });
 app.get("/api/menu", (_req, res) => res.json(menu));
-app.get("/api/orders", async (_req, res) => {
+app.get("/api/orders", authenticate, permit("admin", "chef", "server"), async (_req, res) => {
   try { res.json(await allOrders()); } catch { res.status(500).json({ message: "Could not load orders." }); }
 });
 app.post("/api/orders", async (req, res) => {
@@ -90,8 +132,11 @@ app.post("/api/orders", async (req, res) => {
   try { const saved = await saveOrder(order); io.emit("order:new", saved); res.status(201).json(saved); }
   catch { res.status(500).json({ message: "Order could not be saved." }); }
 });
-app.patch("/api/orders/:id/status", async (req, res) => {
+app.patch("/api/orders/:id/status", authenticate, async (req, res) => {
   const { status } = req.body || {};
+  if (req.user.role === "chef" && !["preparing", "ready"].includes(status)) return res.status(403).json({ message: "Chef may set Preparing or Ready only." });
+  if (req.user.role === "server" && !["delivered", "completed"].includes(status)) return res.status(403).json({ message: "Server may set Delivered or Completed only." });
+  if (!staffRoles.includes(req.user.role)) return res.status(403).json({ message: "Permission denied." });
   if (!statuses.includes(status)) return res.status(400).json({ message: "Invalid order status." });
   try {
     const existing = await findOrder(req.params.id);
