@@ -44,6 +44,7 @@ async function initializeDatabase() {
     return;
   }
   await pool.query(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email VARCHAR(254) UNIQUE NOT NULL, password_hash TEXT NOT NULL, role VARCHAR(20) NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE");
   if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
     const email = process.env.ADMIN_EMAIL.trim().toLowerCase();
     const existing = await pool.query("SELECT id FROM users WHERE email=$1", [email]);
@@ -111,9 +112,9 @@ app.post("/api/auth/login", async (req, res) => {
   if (!jwtSecret) return res.status(503).json({ message: "JWT_SECRET is not configured." });
   try {
     let user;
-    if (pool) { const result = await pool.query("SELECT id,email,password_hash,role FROM users WHERE email=$1", [email]); user = result.rows[0]; }
+    if (pool) { const result = await pool.query("SELECT id,email,password_hash,role,active FROM users WHERE email=$1", [email]); user = result.rows[0]; }
     else user = memoryUsers.find(item => item.email === email);
-    if (!user || !(await bcrypt.compare(password, user.password_hash))) return res.status(401).json({ message: "Email or password is incorrect." });
+    if (!user || user.active === false || !(await bcrypt.compare(password, user.password_hash))) return res.status(401).json({ message: "Email or password is incorrect." });
     const token = jwt.sign({ sub: user.id, email: user.email, role: user.role }, jwtSecret, { expiresIn: "8h" });
     return res.json({ token, user: { id: user.id, email: user.email, role: user.role } });
   } catch { return res.status(500).json({ message: "Login failed." }); }
@@ -143,6 +144,21 @@ app.post("/api/auth/change-password", authenticate, async (req,res) => {
     await pool.query("UPDATE users SET password_hash=$1 WHERE id=$2",[await bcrypt.hash(newPassword,12),req.user.sub]);
     return res.json({message:"Password changed. Please sign in again."});
   } catch { return res.status(500).json({message:"Could not change password."}); }
+});
+
+
+app.get("/api/admin/staff", authenticate, permit("admin"), async (_req,res) => {
+  try { if(!pool)return res.json(memoryUsers.map(u=>({id:u.id,email:u.email,role:u.role,active:u.active!==false}))); const r=await pool.query("SELECT id,email,role,active,created_at FROM users ORDER BY created_at DESC"); return res.json(r.rows); }
+  catch { return res.status(500).json({message:"Could not load staff list."}); }
+});
+app.patch("/api/admin/staff/:id/active", authenticate, permit("admin"), async (req,res) => {
+  const active=req.body?.active;
+  if(typeof active!=="boolean")return res.status(400).json({message:"active must be true or false."});
+  if(req.params.id===req.user.sub && !active)return res.status(400).json({message:"You cannot deactivate your own account."});
+  try {
+    if(pool){const r=await pool.query("UPDATE users SET active=$1 WHERE id=$2 RETURNING id,email,role,active",[active,req.params.id]);if(!r.rows[0])return res.status(404).json({message:"Staff account not found."});return res.json(r.rows[0]);}
+    const u=memoryUsers.find(x=>x.id===req.params.id);if(!u)return res.status(404).json({message:"Staff account not found."});u.active=active;return res.json({id:u.id,email:u.email,role:u.role,active:u.active!==false});
+  } catch { return res.status(500).json({message:"Could not update staff account."}); }
 });
 
 app.get("/api/admin/inventory", authenticate, permit("admin"), async (_req,res) => {
@@ -178,7 +194,7 @@ app.get("/api/admin/reports", authenticate, permit("admin"), async (_req,res) =>
   if(!pool) return res.status(503).json({message:"Reports require PostgreSQL."});
   try {
     const result=await pool.query("SELECT COUNT(*)::int AS total_orders, COALESCE(SUM(total) FILTER (WHERE status='completed'),0)::int AS completed_revenue, COUNT(*) FILTER (WHERE status='completed')::int AS completed_orders, COUNT(*) FILTER (WHERE status<>'completed')::int AS active_orders FROM orders WHERE created_at >= date_trunc('day', NOW())");
-    const popular=await pool.query("SELECT item->>'name' AS name, SUM((item->>'quantity')::int) AS quantity FROM orders CROSS JOIN LATERAL jsonb_array_elements(items) item WHERE created_at >= date_trunc('day', NOW()) GROUP BY item->>'name' ORDER BY quantity DESC LIMIT 5");
+    const popular=await pool.query("SELECT item->>'name' AS name, COUNT(*)::int AS quantity FROM orders CROSS JOIN LATERAL jsonb_array_elements(items) item WHERE created_at >= date_trunc('day', NOW()) GROUP BY item->>'name' ORDER BY quantity DESC LIMIT 5");
     return res.json({today:result.rows[0],popularItems:popular.rows});
   } catch { return res.status(500).json({message:"Could not load sales report."}); }
 });
