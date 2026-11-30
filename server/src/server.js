@@ -37,6 +37,13 @@ async function initializeDatabase() {
     return;
   }
   await pool.query(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email VARCHAR(254) UNIQUE NOT NULL, password_hash TEXT NOT NULL, role VARCHAR(20) NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+  if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
+    const email = process.env.ADMIN_EMAIL.trim().toLowerCase();
+    const existing = await pool.query("SELECT id FROM users WHERE email=$1", [email]);
+    if (!existing.rows[0]) {
+      await pool.query("INSERT INTO users (id,email,password_hash,role) VALUES ($1,$2,$3,'admin')", [randomUUID(), email, await bcrypt.hash(process.env.ADMIN_PASSWORD, 12)]);
+    }
+  }
   await pool.query(`CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY,
     customer_name VARCHAR(80) NOT NULL,
