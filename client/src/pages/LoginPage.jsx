@@ -1,3 +1,3 @@
-export default function LoginPage({ children }) {
-  return <div className="route-page login-page" aria-label="Staff login page">{children}</div>;
+export default function LoginPage({staffLogin,staffEmail,setStaffEmail,staffPassword,setStaffPassword,notice}) {
+ return <section className="staff login-panel"><p className="eyebrow">STAFF ACCESS</p><h2>Sign in to your workspace</h2><p className="muted">Sign in with your staff account to view orders.</p><form onSubmit={staffLogin}><label>Email<input type="email" autoComplete="username" value={staffEmail} onChange={e=>setStaffEmail(e.target.value)} placeholder="staff@example.com" required /></label><label>Password<input type="password" autoComplete="current-password" value={staffPassword} onChange={e=>setStaffPassword(e.target.value)} placeholder="Password" required /></label><button className="submit">Sign in</button></form>{notice&&<p className="notice" role="status">{notice}</p>}</section>;
 }
