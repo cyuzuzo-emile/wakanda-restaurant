@@ -1,39 +1,63 @@
 # Wakanda Restaurant Management System
 
-A React + Express + Socket.IO restaurant order workflow prototype.
+Restaurant ordering and staff workflow app built with React + Vite, Express, PostgreSQL and Socket.IO.
 
-## Current workflow
-- Customer submits menu items and table/pickup details.
-- Chef changes an order to Preparing or Ready.
-- Server changes an order to Delivered or Completed.
-- Live Socket.IO events update open dashboards.
+## Features currently implemented
+- Customer menu, cart, table/takeaway details and order submission.
+- Live staff order updates over authenticated Socket.IO connections.
+- Staff JWT login; Admin can create staff accounts.
+- Role-restricted order access and status changes.
+- Order workflow: New -> Preparing -> Ready -> Delivered -> Completed.
+- PostgreSQL persistence for staff accounts, orders and menu items.
+- Admin-only API endpoints to add and deactivate menu items.
+- Helmet security headers, JSON body size limit, CORS allow-list, login rate limiting and API error responses.
+- GitHub Actions validation workflow and Render Blueprint.
 
-## Backend setup
+## Local development
+
+### Backend
 1. Open a terminal in `server`.
 2. Run `npm install`.
-3. Copy `.env.example` to `.env` and set `DATABASE_URL` to your PostgreSQL connection string.
-4. Run `npm run dev`.
+3. Copy `.env.example` to `.env`.
+4. Create a PostgreSQL database and set `DATABASE_URL`, `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
+5. Run `npm run dev`.
 
-The API creates its `orders` table automatically when it starts with a valid `DATABASE_URL`. Without a database URL it uses temporary in-memory storage; orders are lost when the server restarts.
+The API creates the `users`, `menu_items` and `orders` tables at startup. The first Admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` if that email does not exist. The default menu is inserted on first database setup.
 
-## Frontend setup
-1. Open a terminal in `client`.
+### Frontend
+1. Open a second terminal in `client`.
 2. Run `npm install`.
-3. Copy `.env.example` to `.env`; set `VITE_API_URL` to the backend address if it is not running at `http://localhost:5000`.
-4. Run `npm run dev`.
+3. Copy `.env.example` to `.env`.
+4. Set `VITE_API_URL=http://localhost:5000`.
+5. Run `npm run dev`.
 
-## Important limitations
-This is still a prototype. Staff login and API role checks are implemented, but the frontend has not been fully tested end-to-end and production hardening (rate limits, audit logs, secure deployment settings, and automated tests) is still needed. Do not use it with real customer data until tested and secured.
+## Staff workflow
+- Sign in from **Staff sign in** using the Admin, Chef or Server credentials.
+- Admin can create staff accounts through the protected API endpoint `POST /api/auth/staff`.
+- Chef advances orders from New to Preparing and then Ready.
+- Server advances orders from Ready to Delivered and then Completed.
+- Admin can view orders and administer the staff accounts.
 
+## Admin API menu management
+- `GET /api/menu` lists active menu items publicly.
+- `POST /api/menu` (Admin bearer token) adds an item with `name`, `description`, `price` and `category`.
+- `DELETE /api/menu/:id` (Admin bearer token) deactivates an item without deleting historical order snapshots.
 
-## Staff authentication setup
-- Configure `JWT_SECRET` with a long, random secret in the backend environment; never commit it.
-- Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the backend environment before starting with PostgreSQL. On startup, the backend creates the first admin account if that email is not already present.
-- Sign in with `POST /api/auth/login` using JSON `{ "email": "...", "password": "..." }`. Use the returned bearer token for staff endpoints.
-- Admin can create staff accounts with `POST /api/auth/staff` using an Authorization bearer token and JSON `{ "email": "...", "password": "at-least-10-characters", "role": "chef" }` (role can be `admin`, `chef`, or `server`).
-- Staff order listing and status updates now require a token. Chef is limited to `preparing`/`ready`; server to `delivered`/`completed`; admin can set any listed status.
-- The bootstrap admin is not created in memory-only mode. Use PostgreSQL for staff authentication and persistent user accounts.
+The current Admin web page exposes staff account creation. Menu administration is currently available through the protected API; a dedicated menu-management UI is not yet included.
 
+## Deploy to Render
+1. Push the repository to GitHub and create a new Blueprint on Render using this repository's `render.yaml`.
+2. Create a managed PostgreSQL database on Render (or use another hosted PostgreSQL provider).
+3. Set the backend `DATABASE_URL` to the database's **internal** connection string where supported.
+4. Set backend `ADMIN_EMAIL` and a strong unique `ADMIN_PASSWORD`.
+5. Render generates `JWT_SECRET` from the Blueprint.
+6. After the static site is deployed, copy its public URL into backend `CLIENT_ORIGIN`.
+7. Set the static site's `VITE_API_URL` to the backend URL, then redeploy the static site so Vite embeds the correct API URL.
+8. Confirm `https://YOUR-BACKEND/api/health` reports database `connected`, then test customer order submission and each staff role.
 
-## Admin dashboard
-After signing in as an admin, use **Create staff login** to add Chef, Server, or Admin accounts. Use a unique email and a temporary password of at least 10 characters, then share the credentials securely and have the staff member change the password after a password-change flow is added. The current app does not yet include password reset/change or staff account deactivation.
+Do not commit real credentials or `.env` files. Production startup intentionally fails if PostgreSQL, JWT secret, or initial Admin credentials are missing.
+
+## Validation and known limitations
+- GitHub Actions checks backend JavaScript syntax and builds the frontend on pushes and pull requests.
+- Automated integration tests, payment processing, receipt printing, stock/inventory tracking, password reset/change, account deactivation, audit logs and dedicated menu-management UI are not implemented yet.
+- A successful GitHub commit or CI workflow does not prove a live Render deployment is working. Deploy and test using real environment variables before using this system for restaurant operations.
