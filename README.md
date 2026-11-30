@@ -24,3 +24,12 @@ The API creates its `orders` table automatically when it starts with a valid `DA
 
 ## Important limitations
 This is still a prototype. The Chef/Server/Admin view switch is not authentication or access control. Do not expose it publicly with real customer data until authenticated roles, authorization, validation, and production configuration are implemented.
+
+
+## Staff authentication setup
+- Configure `JWT_SECRET` with a long, random secret in the backend environment; never commit it.
+- Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the backend environment before starting with PostgreSQL. On startup, the backend creates the first admin account if that email is not already present.
+- Sign in with `POST /api/auth/login` using JSON `{ "email": "...", "password": "..." }`. Use the returned bearer token for staff endpoints.
+- Admin can create staff accounts with `POST /api/auth/staff` using an Authorization bearer token and JSON `{ "email": "...", "password": "at-least-10-characters", "role": "chef" }` (role can be `admin`, `chef`, or `server`).
+- Staff order listing and status updates now require a token. Chef is limited to `preparing`/`ready`; server to `delivered`/`completed`; admin can set any listed status.
+- The bootstrap admin is not created in memory-only mode. Use PostgreSQL for staff authentication and persistent user accounts.
