@@ -129,6 +129,27 @@ app.post("/api/auth/staff", authenticate, permit("admin"), async (req, res) => {
   } catch (error) { if (error.code === "23505") return res.status(409).json({ message: "Email already exists." }); return res.status(500).json({ message: "Could not create staff account." }); }
 });
 
+
+app.post("/api/auth/change-password", authenticate, async (req,res) => {
+  const currentPassword=String(req.body?.currentPassword||"");
+  const newPassword=String(req.body?.newPassword||"");
+  if(newPassword.length<10) return res.status(400).json({message:"New password must be at least 10 characters."});
+  try {
+    const result=await pool.query("SELECT password_hash FROM users WHERE id=$1",[req.user.sub]);
+    if(!result.rows[0] || !(await bcrypt.compare(currentPassword,result.rows[0].password_hash))) return res.status(401).json({message:"Current password is incorrect."});
+    await pool.query("UPDATE users SET password_hash=$1 WHERE id=$2",[await bcrypt.hash(newPassword,12),req.user.sub]);
+    return res.json({message:"Password changed. Please sign in again."});
+  } catch { return res.status(500).json({message:"Could not change password."}); }
+});
+app.get("/api/admin/reports", authenticate, permit("admin"), async (_req,res) => {
+  if(!pool) return res.status(503).json({message:"Reports require PostgreSQL."});
+  try {
+    const result=await pool.query("SELECT COUNT(*)::int AS total_orders, COALESCE(SUM(total) FILTER (WHERE status='completed'),0)::int AS completed_revenue, COUNT(*) FILTER (WHERE status='completed')::int AS completed_orders, COUNT(*) FILTER (WHERE status<>'completed')::int AS active_orders FROM orders WHERE created_at >= date_trunc('day', NOW())");
+    const popular=await pool.query("SELECT item->>'name' AS name, SUM((item->>'quantity')::int) AS quantity FROM orders CROSS JOIN LATERAL jsonb_array_elements(items) item WHERE created_at >= date_trunc('day', NOW()) GROUP BY item->>'name' ORDER BY quantity DESC LIMIT 5");
+    return res.json({today:result.rows[0],popularItems:popular.rows});
+  } catch { return res.status(500).json({message:"Could not load sales report."}); }
+});
+
 app.get("/api/health", async (_req, res) => {
   try { if (pool) await pool.query("SELECT 1"); res.json({ status: "ok", database: pool ? "connected" : "memory-only" }); }
   catch { res.status(503).json({ status: "error", database: "unavailable" }); }
