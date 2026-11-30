@@ -21,6 +21,9 @@ export default function App() {
   const [staffEmail,setStaffEmail]=useState("");
   const [staffPassword,setStaffPassword]=useState("");
   const [staffUser,setStaffUser]=useState(null);
+  const [newStaffEmail,setNewStaffEmail]=useState("");
+  const [newStaffPassword,setNewStaffPassword]=useState("");
+  const [newStaffRole,setNewStaffRole]=useState("chef");
   async function loadOrders(){if(!token)return;try{const r=await fetch(`${API}/api/orders`,{headers:{Authorization:"Bearer "+token}});if(r.ok)setOrders(await r.json());}catch{}}
   useEffect(()=>{
     if(!token)return;
@@ -31,6 +34,14 @@ export default function App() {
     loadOrders(); return()=>socket.disconnect();
   },[token]);
   async function staffLogin(e){e.preventDefault();setNotice("");try{const r=await fetch(`${API}/api/auth/login`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:staffEmail,password:staffPassword})});const data=await r.json();if(!r.ok)throw new Error(data.message||"Login failed.");setToken(data.token);setStaffUser(data.user);setStaffPassword("");setMode(data.user.role);setNotice("Signed in.");}catch(e){setNotice(e.message||"Login failed.");}}
+  async function createStaff(e){
+    e.preventDefault();setNotice("");
+    try{
+      const r=await fetch(`${API}/api/auth/staff`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({email:newStaffEmail,password:newStaffPassword,role:newStaffRole})});
+      const data=await r.json();if(!r.ok)throw new Error(data.message||"Could not create staff account.");
+      setNotice(`Created ${data.role} account for ${data.email}.`);setNewStaffEmail("");setNewStaffPassword("");setNewStaffRole("chef");
+    }catch(e){setNotice(e.message||"Could not create staff account.");}
+  }
   function staffLogout(){setToken("");setStaffUser(null);setOrders([]);setMode("customer");setNotice("Signed out.");}
   const total=cart.reduce((sum,item)=>sum+item.price,0);
   async function submit(e){
@@ -51,6 +62,13 @@ export default function App() {
     {mode==="customer"?<section className="content"><div><div className="section-title"><div><p className="eyebrow">OUR MENU</p><h2>Choose your favorites</h2></div><span>RWF</span></div><div className="menu">{menu.map(item=><article className="food" key={item.id}><div className="food-icon">{item.category==="Drink"?"🥤":item.category==="Side"?"🍟":"🍢"}</div><div className="food-info"><small>{item.category}</small><h3>{item.name}</h3><p>{item.description}</p><strong>{item.price.toLocaleString()} RWF</strong></div><button className="add" onClick={()=>setCart(old=>[...old,item])}>+</button></article>)}</div></div>
       <aside className="order"><p className="eyebrow">YOUR ORDER</p><h2>Order summary</h2>{cart.length?cart.map((item,i)=><div className="cart-row" key={i}><span>{item.name}</span><b>{item.price.toLocaleString()}</b></div>):<p className="muted">Basket yawe iracyategereje ibyo uhitamo.</p>}<div className="total"><span>Total</span><b>{total.toLocaleString()} RWF</b></div><form onSubmit={submit}><label>Izina<input value={name} onChange={e=>setName(e.target.value)} placeholder="Andika izina ryawe" required/></label><label>Imeza / takeaway<input value={table} onChange={e=>setTable(e.target.value)} placeholder="Urugero: Imeza 4"/></label><button className="submit" disabled={!cart.length}>Ohereza order <span>→</span></button></form>{notice&&<p className="notice" role="status">{notice}</p>}</aside></section>
     :!staffUser?<section className="staff login-panel"><p className="eyebrow">STAFF ACCESS</p><h2>Sign in to your workspace</h2><p className="muted">Sign in with your staff account to view orders.</p><form onSubmit={staffLogin}><label>Email<input type="email" autoComplete="username" value={staffEmail} onChange={e=>setStaffEmail(e.target.value)} placeholder="staff@example.com" required /></label><label>Password<input type="password" autoComplete="current-password" value={staffPassword} onChange={e=>setStaffPassword(e.target.value)} placeholder="Password" required /></label><button className="submit">Sign in</button></form>{notice&&<p className="notice" role="status">{notice}</p>}</section>:<section className="staff"><div className="section-title"><div><p className="eyebrow">{mode.toUpperCase()} WORKSPACE</p><h2>{mode==="chef"?"Kitchen orders":mode==="server"?"Serving queue":"All restaurant orders"}</h2></div><button className="refresh" onClick={loadOrders}>Refresh</button></div>
+      {mode==="admin"&&<form className="staff-create" onSubmit={createStaff}>
+        <div><p className="eyebrow">STAFF ACCOUNTS</p><h3>Create staff login</h3></div>
+        <label>Email<input type="email" value={newStaffEmail} onChange={e=>setNewStaffEmail(e.target.value)} placeholder="staff@example.com" required /></label>
+        <label>Temporary password<input type="password" minLength={10} value={newStaffPassword} onChange={e=>setNewStaffPassword(e.target.value)} placeholder="At least 10 characters" required /></label>
+        <label>Role<select value={newStaffRole} onChange={e=>setNewStaffRole(e.target.value)}><option value="chef">Chef</option><option value="server">Server</option><option value="admin">Admin</option></select></label>
+        <button className="submit">Create account</button>
+      </form>}
       {notice&&<p className="notice">{notice}</p>}
       {orders.length===0?<p className="muted">Nta order irahari. Order nshya zigaragara hano ako kanya.</p>:<div className="order-list">{orders.map(order=><article className="staff-order" key={order.id}><div className="staff-head"><div><small>{order.id}</small><h3>{order.customerName} · {order.table}</h3></div><span className={`badge ${order.status}`}>{labels[order.status]||order.status}</span></div><p>{order.items.map(x=>x.name).join(", ")}</p><div className="staff-foot"><b>{Number(order.total||0).toLocaleString()} RWF</b><div>{roleOptions.filter(s=>s!==order.status).map(s=><button key={s} disabled={busy===order.id} onClick={()=>changeStatus(order,s)}>{labels[s]}</button>)}</div></div></article>)}</div>}
     </section>}
