@@ -13,15 +13,25 @@ import rateLimit from "express-rate-limit";
 const { Pool } = pg;
 const app = express();
 const httpServer = createServer(app);
-const allowedOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
+const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:5173").split(",").map(value => value.trim()).filter(Boolean);
+const corsOptions = {
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error("Origin is not allowed by CORS."));
+  },
+  methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"]
+};
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(helmet());
-app.use(cors({ origin: allowedOrigin }));
+app.use(cors(corsOptions));
 app.use(express.json({ limit: "100kb" }));
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { message: "Too many login attempts. Try again later." } });
+const orderLimiter = rateLimit({ windowMs: 60 * 1000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, message: { message: "Too many orders. Please wait a moment and try again." } });
 app.use("/api/auth/login", authLimiter);
 app.use("/api/auth/staff", authLimiter);
-const io = new Server(httpServer, { cors: { origin: allowedOrigin } });
+const io = new Server(httpServer, { cors: corsOptions });
 
 let menu = [
   { id: 1, name: "Brochette", description: "Grilled meat skewers", price: 2500, category: "Main" },
@@ -98,11 +108,24 @@ async function saveOrder(order) {
   return rowToOrder(rows[0]);
 }
 
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   if (!jwtSecret) return res.status(503).json({ message: "JWT_SECRET is not configured." });
   const header = req.headers.authorization || "";
-  try { req.user = jwt.verify(header.startsWith("Bearer ") ? header.slice(7) : "", jwtSecret); return next(); }
-  catch { return res.status(401).json({ message: "Please sign in." }); }
+  try {
+    const payload = jwt.verify(header.startsWith("Bearer ") ? header.slice(7) : "", jwtSecret);
+    let activeUser;
+    if (pool) {
+      const result = await pool.query("SELECT id,email,role,active FROM users WHERE id=$1", [payload.sub]);
+      activeUser = result.rows[0];
+    } else {
+      activeUser = memoryUsers.find(user => user.id === payload.sub);
+    }
+    if (!activeUser || activeUser.active === false) return res.status(401).json({ message: "Your account is unavailable. Please contact an administrator." });
+    req.user = { ...payload, role: activeUser.role, email: activeUser.email };
+    return next();
+  } catch {
+    return res.status(401).json({ message: "Please sign in." });
+  }
 }
 function permit(...roles) { return (req, res, next) => roles.includes(req.user?.role) ? next() : res.status(403).json({ message: "Permission denied." }); }
 
@@ -232,7 +255,7 @@ app.delete("/api/menu/:id", authenticate, permit("admin"), async (req, res) => {
 app.get("/api/orders", authenticate, permit("admin", "chef", "server"), async (_req, res) => {
   try { res.json(await allOrders()); } catch { res.status(500).json({ message: "Could not load orders." }); }
 });
-app.post("/api/orders", async (req, res) => {
+app.post("/api/orders", orderLimiter, async (req, res) => {
   const { customerName, items, table } = req.body || {};
   if (!String(customerName || "").trim() || !Array.isArray(items) || items.length === 0)
     return res.status(400).json({ message: "Customer name and at least one menu item are required." });
@@ -270,11 +293,19 @@ app.patch("/api/orders/:id/status", authenticate, async (req, res) => {
     io.emit("order:updated",existing); return res.json(existing);
   } catch { return res.status(500).json({ message: "Could not update order status." }); }
 });
-io.use((socket, next) => {
+io.use(async (socket, next) => {
   if (!jwtSecret) return next(new Error("Authentication is not configured."));
   try {
-    socket.data.user = jwt.verify(socket.handshake.auth?.token || "", jwtSecret);
-    if (!staffRoles.includes(socket.data.user.role)) return next(new Error("Staff access required."));
+    const payload = jwt.verify(socket.handshake.auth?.token || "", jwtSecret);
+    let user;
+    if (pool) {
+      const result = await pool.query("SELECT id,email,role,active FROM users WHERE id=$1", [payload.sub]);
+      user = result.rows[0];
+    } else {
+      user = memoryUsers.find(item => item.id === payload.sub);
+    }
+    if (!user || user.active === false || !staffRoles.includes(user.role)) return next(new Error("Active staff access required."));
+    socket.data.user = { sub: user.id, email: user.email, role: user.role };
     return next();
   } catch { return next(new Error("Please sign in for live staff updates.")); }
 });
