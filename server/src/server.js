@@ -7,13 +7,20 @@ import pg from "pg";
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
 
 const { Pool } = pg;
 const app = express();
 const httpServer = createServer(app);
 const allowedOrigin = process.env.CLIENT_ORIGIN || "http://localhost:5173";
+app.disable("x-powered-by");
+app.use(helmet());
 app.use(cors({ origin: allowedOrigin }));
 app.use(express.json({ limit: "100kb" }));
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { message: "Too many login attempts. Try again later." } });
+app.use("/api/auth/login", authLimiter);
+app.use("/api/auth/staff", authLimiter);
 const io = new Server(httpServer, { cors: { origin: allowedOrigin } });
 
 const menu = [
@@ -141,6 +148,7 @@ app.post("/api/orders", async (req, res) => {
 });
 app.patch("/api/orders/:id/status", authenticate, async (req, res) => {
   const { status } = req.body || {};
+  if (typeof status !== "string") return res.status(400).json({ message: "A valid status is required." });
   if (req.user.role === "chef" && !["preparing", "ready"].includes(status)) return res.status(403).json({ message: "Chef may set Preparing or Ready only." });
   if (req.user.role === "server" && !["delivered", "completed"].includes(status)) return res.status(403).json({ message: "Server may set Delivered or Completed only." });
   if (!staffRoles.includes(req.user.role)) return res.status(403).json({ message: "Permission denied." });
@@ -148,6 +156,8 @@ app.patch("/api/orders/:id/status", authenticate, async (req, res) => {
   try {
     const existing = await findOrder(req.params.id);
     if (!existing) return res.status(404).json({ message: "Order not found." });
+    const allowedTransitions = { new: ["preparing"], preparing: ["ready"], ready: ["delivered"], delivered: ["completed"], completed: [] };
+    if (!allowedTransitions[existing.status]?.includes(status) && status !== existing.status) return res.status(409).json({ message: "Invalid order status transition." });
     if (pool) {
       const { rows } = await pool.query("UPDATE orders SET status=$1, updated_at=NOW() WHERE id=$2 RETURNING *", [status,req.params.id]);
       const updated = rowToOrder(rows[0]); io.emit("order:updated",updated); return res.json(updated);
@@ -165,6 +175,13 @@ io.use((socket, next) => {
   } catch { return next(new Error("Please sign in for live staff updates.")); }
 });
 io.on("connection", socket => socket.emit("system:connected", { message: "Live restaurant updates connected." }));
+
+app.use((req, res) => res.status(404).json({ message: "API route not found." }));
+app.use((error, _req, res, _next) => {
+  if (error instanceof SyntaxError && "body" in error) return res.status(400).json({ message: "Invalid JSON request body." });
+  console.error("Unhandled API error:", error.message);
+  return res.status(500).json({ message: "An unexpected server error occurred." });
+});
 
 const port = Number(process.env.PORT || 5000);
 initializeDatabase().then(() => httpServer.listen(port,"0.0.0.0",()=>console.log(`Wakanda API listening on ${port}`)))
