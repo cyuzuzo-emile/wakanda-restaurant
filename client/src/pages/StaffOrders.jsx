@@ -1,0 +1,4 @@
+export default function StaffOrders({orders,labels,optionsForOrder,changeStatus,busy}) {
+ if(!orders.length)return <p className="muted">Nta order irahari. Order nshya zigaragara hano ako kanya.</p>;
+ return <div className="order-list">{orders.map(order=><article className="staff-order" key={order.id}><div className="staff-head"><div><small>{order.id}</small><h3>{order.customerName} · {order.table}</h3></div><span className={`badge ${order.status}`}>{labels[order.status]||order.status}</span></div><p>{(order.items||[]).map(x=>x.name).join(", ")}</p><div className="staff-foot"><b>{Number(order.total||0).toLocaleString()} RWF</b><div>{optionsForOrder(order).map(s=><button key={s} disabled={busy===order.id} onClick={()=>changeStatus(order,s)}>{labels[s]}</button>)}</div></div></article>)}</div>;
+}
