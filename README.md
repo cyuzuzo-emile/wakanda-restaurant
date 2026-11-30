@@ -1,63 +1,83 @@
 # Wakanda Restaurant Management System
 
-Restaurant ordering and staff workflow app built with React + Vite, Express, PostgreSQL and Socket.IO.
+A restaurant ordering and staff workflow application using React 18 + Vite, Express, PostgreSQL and Socket.IO.
 
-## Features currently implemented
-- Customer menu, cart, table/takeaway details and order submission.
-- Live staff order updates over authenticated Socket.IO connections.
-- Staff JWT login; Admin can create staff accounts.
-- Role-restricted order access and status changes.
-- Order workflow: New -> Preparing -> Ready -> Delivered -> Completed.
-- PostgreSQL persistence for staff accounts, orders and menu items.
-- Admin-only API endpoints to add and deactivate menu items.
-- Helmet security headers, JSON body size limit, CORS allow-list, login rate limiting and API error responses.
-- GitHub Actions validation workflow and Render Blueprint.
+## Implemented features
+- Customer menu, cart and order submission. Prices are validated on the server against active menu items.
+- Authenticated staff sign-in with JWT and bcrypt password hashing.
+- Admin can create staff accounts, view the staff directory, and enable/disable accounts.
+- Staff can change their own password.
+- Role permissions for Admin, Chef and Server.
+- Live staff order notifications through authenticated Socket.IO.
+- Enforced order workflow: New -> Preparing -> Ready -> Delivered -> Completed.
+- Admin menu management: add and deactivate menu items.
+- PostgreSQL storage for staff, menu items, orders, inventory and payment records.
+- Admin inventory list with quantity updates and low-stock threshold display.
+- Daily order/revenue summary and popular menu items.
+- Admin/server can record a payment method and amount against an order.
+- Helmet security headers, request body size limit, CORS allow-list, login rate limiting and centralized API error responses.
+- Render Blueprint and GitHub Actions build/syntax workflow.
 
-## Local development
+## Local setup
 
 ### Backend
 1. Open a terminal in `server`.
 2. Run `npm install`.
-3. Copy `.env.example` to `.env`.
-4. Create a PostgreSQL database and set `DATABASE_URL`, `JWT_SECRET`, `ADMIN_EMAIL` and `ADMIN_PASSWORD`.
-5. Run `npm run dev`.
+3. Create a `.env` file with:
+   - `NODE_ENV=development`
+   - `PORT=5000`
+   - `CLIENT_ORIGIN=http://localhost:5173`
+   - `DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/wakanda_restaurant`
+   - `DATABASE_SSL=false` for local PostgreSQL
+   - `JWT_SECRET=` a long random secret
+   - `ADMIN_EMAIL=` your initial admin email
+   - `ADMIN_PASSWORD=` a strong initial password (at least 10 characters)
+4. Run `npm run dev`.
 
-The API creates the `users`, `menu_items` and `orders` tables at startup. The first Admin is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD` if that email does not exist. The default menu is inserted on first database setup.
+The API initializes database tables at startup and creates the first Admin account if its email does not exist. Default menu items are inserted on an empty menu table.
 
 ### Frontend
-1. Open a second terminal in `client`.
+1. Open another terminal in `client`.
 2. Run `npm install`.
-3. Copy `.env.example` to `.env`.
-4. Set `VITE_API_URL=http://localhost:5000`.
-5. Run `npm run dev`.
+3. Create `.env` with `VITE_API_URL=http://localhost:5000`.
+4. Run `npm run dev`.
+
+Open the Vite URL shown in the terminal.
 
 ## Staff workflow
-- Sign in from **Staff sign in** using the Admin, Chef or Server credentials.
-- Admin can create staff accounts through the protected API endpoint `POST /api/auth/staff`.
-- Chef advances orders from New to Preparing and then Ready.
-- Server advances orders from Ready to Delivered and then Completed.
-- Admin can view orders and administer the staff accounts.
+- Customers place orders without staff sign-in.
+- Staff choose **Staff sign in** and use their own account.
+- Admin creates staff accounts and can disable/enable them.
+- Chef moves an order from New to Preparing and then Ready.
+- Server moves an order from Ready to Delivered and then Completed.
+- Admin manages the menu, inventory, staff and reports.
 
-## Admin API menu management
-- `GET /api/menu` lists active menu items publicly.
-- `POST /api/menu` (Admin bearer token) adds an item with `name`, `description`, `price` and `category`.
-- `DELETE /api/menu/:id` (Admin bearer token) deactivates an item without deleting historical order snapshots.
+## API overview
+- `GET /api/health` — health and database status.
+- `GET /api/menu` — active menu items.
+- `POST /api/orders` — create a customer order.
+- `POST /api/auth/login` — staff login.
+- `POST /api/auth/staff` — Admin creates a staff account.
+- `POST /api/auth/change-password` — signed-in staff changes password.
+- `GET /api/admin/staff`, `PATCH /api/admin/staff/:id/active` — Admin staff management.
+- `POST /api/menu`, `DELETE /api/menu/:id` — Admin menu management.
+- `GET /api/admin/inventory`, `POST /api/admin/inventory`, `PATCH /api/admin/inventory/:id` — Admin inventory.
+- `GET /api/admin/reports` — Admin daily summary.
+- `POST /api/orders/:id/payments` — record cash, mobile money or card payment details (this records a payment entry; it does not connect to a payment gateway).
 
-The current Admin web page exposes staff account creation. Menu administration is currently available through the protected API; a dedicated menu-management UI is not yet included.
+## Deploy on Render
+1. Create a PostgreSQL database in Render. Copy its internal connection string.
+2. In Render, create a Blueprint from this GitHub repository and review `render.yaml`.
+3. Set backend environment variables: `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET` (random secret), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `CLIENT_ORIGIN`.
+4. Set the frontend `VITE_API_URL` to the backend public URL and redeploy the static site.
+5. Set backend `CLIENT_ORIGIN` to the exact frontend public URL.
+6. Visit `https://YOUR-BACKEND/api/health`; it must report `status: ok` and `database: connected`.
+7. Test customer ordering, each staff role, menu changes, inventory and reports before using the system in the restaurant.
 
-## Deploy to Render
-1. Push the repository to GitHub and create a new Blueprint on Render using this repository's `render.yaml`.
-2. Create a managed PostgreSQL database on Render (or use another hosted PostgreSQL provider).
-3. Set the backend `DATABASE_URL` to the database's **internal** connection string where supported.
-4. Set backend `ADMIN_EMAIL` and a strong unique `ADMIN_PASSWORD`.
-5. Render generates `JWT_SECRET` from the Blueprint.
-6. After the static site is deployed, copy its public URL into backend `CLIENT_ORIGIN`.
-7. Set the static site's `VITE_API_URL` to the backend URL, then redeploy the static site so Vite embeds the correct API URL.
-8. Confirm `https://YOUR-BACKEND/api/health` reports database `connected`, then test customer order submission and each staff role.
+Never commit real credentials or `.env` files. Production startup intentionally fails if PostgreSQL, JWT secret or initial Admin credentials are missing.
 
-Do not commit real credentials or `.env` files. Production startup intentionally fails if PostgreSQL, JWT secret, or initial Admin credentials are missing.
-
-## Validation and known limitations
-- GitHub Actions checks backend JavaScript syntax and builds the frontend on pushes and pull requests.
-- Automated integration tests, payment processing, receipt printing, stock/inventory tracking, password reset/change, account deactivation, audit logs and dedicated menu-management UI are not implemented yet.
-- A successful GitHub commit or CI workflow does not prove a live Render deployment is working. Deploy and test using real environment variables before using this system for restaurant operations.
+## Important limitations before real restaurant use
+- Payment recording is not a payment gateway integration; no money is collected automatically.
+- Inventory quantities are managed manually and are not automatically deducted based on recipes.
+- No receipt printer/PDF receipt, online payment provider, password reset email, audit log or automated end-to-end test suite yet.
+- GitHub commits are not proof that Render deployment or the live app has passed testing. Confirm the GitHub Actions workflow and run the deployment checklist.
