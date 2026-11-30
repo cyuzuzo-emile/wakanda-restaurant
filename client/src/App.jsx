@@ -10,7 +10,7 @@ const steps = ["new", "preparing", "ready", "delivered", "completed"];
 const labels = { new:"New", preparing:"Preparing", ready:"Ready", delivered:"Delivered", completed:"Completed" };
 export default function App() {
   const routeMode = () => ({"/client":"customer","/login":"staff","/admin":"admin","/chef":"chef","/server":"server"}[window.location.pathname] || "customer");
-  const [mode,setMode]=useState(routeMode);
+  const [mode,setMode]=useState(()=>{const route=routeMode();if(route==="customer"||route==="staff")return route;try{return sessionStorage.getItem("wakanda_token")?route:"staff"}catch{return "staff"}});
   function navigate(path){window.history.pushState({}, "", path);setMode(routeMode());setNotice("");}
   useEffect(()=>{const onPop=()=>setMode(routeMode());window.addEventListener("popstate",onPop);return()=>window.removeEventListener("popstate",onPop);},[]);
   const [cart,setCart]=useState([]);
@@ -24,7 +24,7 @@ export default function App() {
   const [token,setToken]=useState(sessionStorage.getItem("wakanda_token")||"");
   const [staffEmail,setStaffEmail]=useState("");
   const [staffPassword,setStaffPassword]=useState("");
-  const [staffUser,setStaffUser]=useState(null);
+  const [staffUser,setStaffUser]=useState(()=>{try{return JSON.parse(sessionStorage.getItem("wakanda_user")||"null")}catch{return null}});
   const [newStaffEmail,setNewStaffEmail]=useState("");
   const [newStaffPassword,setNewStaffPassword]=useState("");
   const [newStaffRole,setNewStaffRole]=useState("chef");
@@ -41,7 +41,6 @@ export default function App() {
   const [inventoryQuantity,setInventoryQuantity]=useState("0");
   const [currentPassword,setCurrentPassword]=useState("");
   const [nextPassword,setNextPassword]=useState("");
-  useEffect(()=>{try{const u=sessionStorage.getItem("wakanda_user");if(u&&token)setStaffUser(JSON.parse(u));}catch{}},[]);
   useEffect(()=>{fetch(API+"/api/menu").then(r=>r.ok?r.json():Promise.reject()).then(data=>{if(Array.isArray(data))setMenu(data);}).catch(()=>{});},[]);
   async function loadOrders(){if(!token)return;try{const r=await fetch(`${API}/api/orders`,{headers:{Authorization:"Bearer "+token}});if(r.ok)setOrders(await r.json());}catch{}}
   useEffect(()=>{
