@@ -156,6 +156,14 @@ app.patch("/api/orders/:id/status", authenticate, async (req, res) => {
     io.emit("order:updated",existing); return res.json(existing);
   } catch { return res.status(500).json({ message: "Could not update order status." }); }
 });
+io.use((socket, next) => {
+  if (!jwtSecret) return next(new Error("Authentication is not configured."));
+  try {
+    socket.data.user = jwt.verify(socket.handshake.auth?.token || "", jwtSecret);
+    if (!staffRoles.includes(socket.data.user.role)) return next(new Error("Staff access required."));
+    return next();
+  } catch { return next(new Error("Please sign in for live staff updates.")); }
+});
 io.on("connection", socket => socket.emit("system:connected", { message: "Live restaurant updates connected." }));
 
 const port = Number(process.env.PORT || 5000);
