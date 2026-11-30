@@ -193,6 +193,7 @@ app.get("/api/admin/inventory", authenticate, permit("admin"), async (_req,res) 
   catch { return res.status(500).json({message:"Could not load inventory."}); }
 });
 app.post("/api/admin/inventory", authenticate, permit("admin"), async (req,res) => {
+  if(!pool) return res.status(503).json({message:"Inventory requires PostgreSQL."});
   const name=String(req.body?.name||"").trim(), unit=String(req.body?.unit||"unit").trim();
   const quantity=Number(req.body?.quantity), threshold=Number(req.body?.lowStockThreshold??5);
   if(!name||name.length>100||!unit||unit.length>30||!Number.isFinite(quantity)||quantity<0||!Number.isFinite(threshold)||threshold<0) return res.status(400).json({message:"Enter valid inventory details."});
@@ -200,6 +201,7 @@ app.post("/api/admin/inventory", authenticate, permit("admin"), async (req,res) 
   catch { return res.status(500).json({message:"Could not add inventory item."}); }
 });
 app.patch("/api/admin/inventory/:id", authenticate, permit("admin"), async (req,res) => {
+  if(!pool) return res.status(503).json({message:"Inventory requires PostgreSQL."});
   const quantity=Number(req.body?.quantity);
   if(!Number.isFinite(quantity)||quantity<0) return res.status(400).json({message:"Quantity must be zero or more."});
   try { const r=await pool.query("UPDATE inventory_items SET quantity=$1,updated_at=NOW() WHERE id=$2 RETURNING *",[quantity,Number(req.params.id)]); if(!r.rows[0])return res.status(404).json({message:"Inventory item not found."}); return res.json(r.rows[0]); }
@@ -257,16 +259,18 @@ app.get("/api/orders", authenticate, permit("admin", "chef", "server"), async (_
 });
 app.post("/api/orders", orderLimiter, async (req, res) => {
   const { customerName, items, table } = req.body || {};
-  if (!String(customerName || "").trim() || !Array.isArray(items) || items.length === 0)
-    return res.status(400).json({ message: "Customer name and at least one menu item are required." });
+  if (!String(customerName || "").trim() || String(customerName).trim().length > 80 || !Array.isArray(items) || items.length === 0 || items.length > 30)
+    return res.status(400).json({ message: "Enter a customer name (maximum 80 characters) and between 1 and 30 menu items." });
   let currentMenu = menu;
   if (pool) { try { const result = await pool.query("SELECT id,name,description,price,category FROM menu_items WHERE active=TRUE"); currentMenu = result.rows; } catch { return res.status(500).json({ message: "Could not validate menu items." }); } }
-  const safeItems = items.map(item => currentMenu.find(entry => entry.id === Number(item.id)) || null);
+  const safeItems = items.map(item => currentMenu.find(entry => entry.id === Number(item?.id)) || null);
   if (safeItems.some(item => !item)) return res.status(400).json({ message: "One or more menu items are invalid." });
+  const tableLabel = String(table || "Takeaway").trim();
+  if (tableLabel.length > 40) return res.status(400).json({ message: "Table label must be 40 characters or fewer." });
   const order = {
     id: `WK-${randomUUID().slice(0,8).toUpperCase()}`,
-    customerName: String(customerName).trim().slice(0,80),
-    table: String(table || "Takeaway").trim().slice(0,40) || "Takeaway",
+    customerName: String(customerName).trim(),
+    table: tableLabel || "Takeaway",
     items: safeItems, total: safeItems.reduce((sum,item)=>sum+item.price,0),
     status: "new", createdAt: new Date().toISOString()
   };
