@@ -21,7 +21,7 @@ export default function App() {
   const [live,setLive]=useState(false);
   const [orders,setOrders]=useState([]);
   const [busy,setBusy]=useState("");
-  const [token,setToken]=useState("");
+  const [token,setToken]=useState(sessionStorage.getItem("wakanda_token")||"");
   const [staffEmail,setStaffEmail]=useState("");
   const [staffPassword,setStaffPassword]=useState("");
   const [staffUser,setStaffUser]=useState(null);
@@ -41,6 +41,7 @@ export default function App() {
   const [inventoryQuantity,setInventoryQuantity]=useState("0");
   const [currentPassword,setCurrentPassword]=useState("");
   const [nextPassword,setNextPassword]=useState("");
+  useEffect(()=>{try{const u=sessionStorage.getItem("wakanda_user");if(u&&token)setStaffUser(JSON.parse(u));}catch{}},[]);
   useEffect(()=>{fetch(API+"/api/menu").then(r=>r.ok?r.json():Promise.reject()).then(data=>{if(Array.isArray(data))setMenu(data);}).catch(()=>{});},[]);
   async function loadOrders(){if(!token)return;try{const r=await fetch(`${API}/api/orders`,{headers:{Authorization:"Bearer "+token}});if(r.ok)setOrders(await r.json());}catch{}}
   useEffect(()=>{
@@ -51,7 +52,7 @@ export default function App() {
     socket.on("order:updated",order=>setOrders(old=>old.map(x=>x.id===order.id?order:x)));
     loadOrders(); return()=>socket.disconnect();
   },[token]);
-  async function staffLogin(e){e.preventDefault();setNotice("");try{const r=await fetch(`${API}/api/auth/login`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:staffEmail,password:staffPassword})});const data=await r.json();if(!r.ok)throw new Error(data.message||"Login failed.");setToken(data.token);setStaffUser(data.user);setStaffPassword("");setMode(data.user.role);window.history.pushState({}, "", "/"+data.user.role);setNotice("Signed in.");}catch(e){setNotice(e.message||"Login failed.");}}
+  async function staffLogin(e){e.preventDefault();setNotice("");try{const r=await fetch(`${API}/api/auth/login`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:staffEmail,password:staffPassword})});const data=await r.json();if(!r.ok)throw new Error(data.message||"Login failed.");setToken(data.token);sessionStorage.setItem("wakanda_token",data.token);sessionStorage.setItem("wakanda_user",JSON.stringify(data.user));setStaffUser(data.user);setStaffPassword("");setMode(data.user.role);window.history.pushState({}, "", "/"+data.user.role);setNotice("Signed in.");}catch(e){setNotice(e.message||"Login failed.");}}
   async function createStaff(e){
     e.preventDefault();setNotice("");
     try{
@@ -68,7 +69,7 @@ export default function App() {
   async function addInventory(e){e.preventDefault();try{const r=await fetch(API+"/api/admin/inventory",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({name:inventoryName,unit:inventoryUnit,quantity:Number(inventoryQuantity)})});const d=await r.json();if(!r.ok)throw new Error(d.message);setInventory(old=>[...old,d]);setInventoryName("");setInventoryQuantity("0");setNotice("Stock item added.");}catch(e){setNotice(e.message||"Could not add stock.");}}
   async function updateStock(item,quantity){try{const r=await fetch(API+"/api/admin/inventory/"+item.id,{method:"PATCH",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({quantity:Number(quantity)})});const d=await r.json();if(!r.ok)throw new Error(d.message);setInventory(old=>old.map(x=>x.id===item.id?d:x));}catch(e){setNotice(e.message||"Could not update stock.");}}
   async function changePassword(e){e.preventDefault();try{const r=await fetch(API+"/api/auth/change-password",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({currentPassword,newPassword:nextPassword})});const d=await r.json();if(!r.ok)throw new Error(d.message);setNotice(d.message);setCurrentPassword("");setNextPassword("");staffLogout();}catch(e){setNotice(e.message||"Could not change password.");}}
-  function staffLogout(){setToken("");setStaffUser(null);setOrders([]);navigate("/login");setNotice("Signed out.");}
+  function staffLogout(){setToken("");sessionStorage.removeItem("wakanda_token");sessionStorage.removeItem("wakanda_user");setStaffUser(null);setOrders([]);navigate("/login");setNotice("Signed out.");}
   const total=cart.reduce((sum,item)=>sum+item.price,0);
   async function submit(e){
     e.preventDefault();
