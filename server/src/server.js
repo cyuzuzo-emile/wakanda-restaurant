@@ -163,7 +163,7 @@ app.post("/api/orders", async (req, res) => {
   if (!String(customerName || "").trim() || !Array.isArray(items) || items.length === 0)
     return res.status(400).json({ message: "Customer name and at least one menu item are required." });
   let currentMenu = menu;
-  if (pool) { const result = await pool.query("SELECT id,name,description,price,category FROM menu_items WHERE active=TRUE"); currentMenu = result.rows; }
+  if (pool) { try { const result = await pool.query("SELECT id,name,description,price,category FROM menu_items WHERE active=TRUE"); currentMenu = result.rows; } catch { return res.status(500).json({ message: "Could not validate menu items." }); } }
   const safeItems = items.map(item => currentMenu.find(entry => entry.id === Number(item.id)) || null);
   if (safeItems.some(item => !item)) return res.status(400).json({ message: "One or more menu items are invalid." });
   const order = {
