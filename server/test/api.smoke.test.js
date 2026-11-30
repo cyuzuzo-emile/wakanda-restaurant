@@ -104,5 +104,5 @@ test("API smoke test: health, menu, orders, auth and role workflow", async (t) =
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${chefLogin.token}` },
     body: JSON.stringify({ status: "completed" })
   });
-  assert.equal(invalidTransition.status, 409);
+  assert.equal(invalidTransition.status, 403);
 });
