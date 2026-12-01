@@ -315,6 +315,8 @@ io.use(async (socket, next) => {
 });
 io.on("connection", socket => socket.emit("system:connected", { message: "Live restaurant updates connected." }));
 
+app.get("/", (_req, res) => res.json({ message: "Wakanda Restaurant API is running" }));
+
 app.use((req, res) => res.status(404).json({ message: "API route not found." }));
 app.use((error, _req, res, _next) => {
   if (error instanceof SyntaxError && "body" in error) return res.status(400).json({ message: "Invalid JSON request body." });
